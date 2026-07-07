@@ -1,0 +1,65 @@
+-- lua/lsp.lua  -- Code intelligence (LSP) setup for Neovim 0.11+
+
+-- 1. Package manager for language servers (:Mason to open the UI)
+require("mason").setup()
+
+-- 2. Completion capabilities so servers know nvim-cmp is available
+local capabilities = vim.lsp.protocol.make_client_capabilities()
+local ok_cmp, cmp_lsp = pcall(require, "cmp_nvim_lsp")
+if ok_cmp then
+  capabilities = cmp_lsp.default_capabilities(capabilities)
+end
+
+-- Apply the shared capabilities to every server that gets enabled.
+vim.lsp.config("*", { capabilities = capabilities })
+
+-- Server-specific tweaks
+vim.lsp.config("lua_ls", {
+  settings = {
+    Lua = {
+      diagnostics = { globals = { "vim" } }, -- stop "undefined global vim" warnings
+    },
+  },
+})
+
+-- 3. Auto-install the servers we want and enable them.
+--    mason-lspconfig (v2) enables installed servers via vim.lsp.enable() for us.
+require("mason-lspconfig").setup({
+  ensure_installed = {
+    "lua_ls",   -- Lua
+    "ts_ls",    -- JavaScript / TypeScript
+    "pyright",  -- Python
+    "html",     -- HTML
+    "cssls",    -- CSS
+    "jsonls",   -- JSON
+  },
+})
+
+-- 4. Buffer-local keymaps, attached only once a language server connects.
+vim.api.nvim_create_autocmd("LspAttach", {
+  desc = "LSP keymaps",
+  callback = function(args)
+    local map = function(lhs, rhs, desc)
+      vim.keymap.set("n", lhs, rhs, { buffer = args.buf, desc = desc })
+    end
+    map("gd", vim.lsp.buf.definition, "Go to definition")
+    map("gD", vim.lsp.buf.declaration, "Go to declaration")
+    map("gr", vim.lsp.buf.references, "References")
+    map("gi", vim.lsp.buf.implementation, "Go to implementation")
+    map("K", vim.lsp.buf.hover, "Hover documentation")
+    map("<leader>rn", vim.lsp.buf.rename, "Rename symbol")
+    map("<leader>ca", vim.lsp.buf.code_action, "Code action")
+    map("<leader>ld", vim.diagnostic.open_float, "Line diagnostics")
+    map("<leader>lf", function() vim.lsp.buf.format({ async = true }) end, "Format buffer")
+    map("[d", function() vim.diagnostic.jump({ count = -1, float = true }) end, "Prev diagnostic")
+    map("]d", function() vim.diagnostic.jump({ count = 1, float = true }) end, "Next diagnostic")
+  end,
+})
+
+-- 5. Diagnostics appearance
+vim.diagnostic.config({
+  virtual_text = true,
+  underline = true,
+  update_in_insert = false,
+  severity_sort = true,
+})
