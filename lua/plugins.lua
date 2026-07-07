@@ -10,7 +10,11 @@ return {
   { "L3MON4D3/LuaSnip" },
 
   -- Treesitter (syntax highlighting / indentation)
-  { "nvim-treesitter/nvim-treesitter", build = ":TSUpdate" },
+  -- Pin to the stable `master` branch: the `main` branch is a ground-up rewrite
+  -- that drops the classic `require("nvim-treesitter.configs").setup()` API used
+  -- in lua/treesitter.lua. Upstream recently made `main` the default branch, so
+  -- without this pin lazy.nvim silently pulls the incompatible rewrite.
+  { "nvim-treesitter/nvim-treesitter", branch = "master", build = ":TSUpdate" },
 
   -- Fuzzy finder: search files & grep source
   {
