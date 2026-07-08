@@ -42,10 +42,13 @@ vim.api.nvim_create_autocmd("LspAttach", {
     local map = function(lhs, rhs, desc)
       vim.keymap.set("n", lhs, rhs, { buffer = args.buf, desc = desc })
     end
-    map("gd", vim.lsp.buf.definition, "Go to definition")
+    -- Browse definitions/references/implementations in a Telescope picker with a
+    -- preview, so you stay in your buffer and only jump when you pick an entry.
+    local tb = require("telescope.builtin")
+    map("gd", tb.lsp_definitions, "Go to definition")
     map("gD", vim.lsp.buf.declaration, "Go to declaration")
-    map("gr", vim.lsp.buf.references, "References")
-    map("gi", vim.lsp.buf.implementation, "Go to implementation")
+    map("gr", tb.lsp_references, "References")
+    map("gi", tb.lsp_implementations, "Go to implementation")
     map("K", vim.lsp.buf.hover, "Hover documentation")
     map("<leader>rn", vim.lsp.buf.rename, "Rename symbol")
     map("<leader>ca", vim.lsp.buf.code_action, "Code action")

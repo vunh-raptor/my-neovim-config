@@ -2,15 +2,19 @@
 
 local opts = { noremap = true, silent = true }
 
--- Buffer navigation
-vim.keymap.set("n", "<Tab>", ":bnext<CR>", opts)
-vim.keymap.set("n", "<S-Tab>", ":bprev<CR>", opts)
+-- Buffer navigation. Kept off <Tab>: in most terminals <Tab> and <C-i> are the
+-- same keycode, so mapping <Tab> would clobber <C-i> (jumplist forward). ]b/[b
+-- are unused by default, so nothing is lost.
+vim.keymap.set("n", "]b", ":bnext<CR>", { desc = "Next buffer" })
+vim.keymap.set("n", "[b", ":bprev<CR>", { desc = "Prev buffer" })
 vim.keymap.set("n", "<leader>bd", ":bd<CR>", { desc = "Delete buffer" })
 
 -- Telescope: search files & source
 local builtin = require("telescope.builtin")
 vim.keymap.set("n", "<leader>ff", function()
-  builtin.find_files({ hidden = true, no_ignore = true })
+  -- hidden=true still shows dotfiles; dropping no_ignore makes telescope honor
+  -- .gitignore, so node_modules/ and other ignored paths stay out of results.
+  builtin.find_files({ hidden = true })
 end, { desc = "Find files" })
 vim.keymap.set("n", "<leader>fg", function()
   builtin.live_grep({ additional_args = function() return { "--hidden" } end })
