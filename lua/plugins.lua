@@ -29,6 +29,9 @@ return {
     dependencies = { "nvim-tree/nvim-web-devicons" },
   },
 
+  -- Colorscheme (load first: high priority + not lazy so colors apply cleanly)
+  { "catppuccin/nvim", name = "catppuccin", lazy = false, priority = 1000 },
+
   -- Statusline
   { "nvim-lualine/lualine.nvim" },
 
