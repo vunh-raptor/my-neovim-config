@@ -23,6 +23,7 @@ require("treesitter")   -- syntax
 require("lsp")          -- language servers + diagnostics
 require("completion")   -- autocomplete popup (needs lsp capabilities)
 require("tree")         -- file explorer
+require("git")          -- git gutter signs + blame (gitsigns)
 require("ui")           -- statusline + which-key
 require("terminal")     -- integrated terminal
 require("keymaps")      -- global keymaps

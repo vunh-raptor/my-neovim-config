@@ -35,6 +35,9 @@ return {
   -- Statusline
   { "nvim-lualine/lualine.nvim" },
 
+  -- Git change signs in the gutter + inline blame
+  { "lewis6991/gitsigns.nvim" },
+
   -- Keymap hint popup
   { "folke/which-key.nvim" },
 
