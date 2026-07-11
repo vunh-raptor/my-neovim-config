@@ -31,3 +31,23 @@ vim.keymap.set("n", "<leader>o", ":NvimTreeFocus<CR>", { desc = "Focus file expl
 
 -- Terminal open/toggle is handled by toggleterm's open_mapping (<C-\>);
 -- terminal-mode escape/nav/resize keys live in lua/terminal.lua.
+
+-- Copy the current file's path to the system clipboard. clipboard=unnamedplus
+-- (see options.lua) makes the + register the OS clipboard, so setreg("+", ...)
+-- lands straight in your paste buffer for chats/PRs/etc.
+local function copy_path(modifier, label)
+  return function()
+    local path = vim.fn.expand("%" .. modifier)
+    if path == "" then
+      vim.notify("No file in this buffer", vim.log.levels.WARN)
+      return
+    end
+    vim.fn.setreg("+", path)
+    vim.notify("Copied " .. label .. ": " .. path)
+  end
+end
+
+vim.keymap.set("n", "<leader>yp", copy_path(":p", "absolute path"), { desc = "Yank absolute file path" })
+vim.keymap.set("n", "<leader>yr", copy_path("", "relative path"), { desc = "Yank relative file path" })
+vim.keymap.set("n", "<leader>yn", copy_path(":t", "file name"), { desc = "Yank file name" })
+vim.keymap.set("n", "<leader>yd", copy_path(":p:h", "directory"), { desc = "Yank file directory" })

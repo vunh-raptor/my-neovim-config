@@ -27,3 +27,4 @@ require("git")          -- git gutter signs + blame (gitsigns)
 require("ui")           -- statusline + which-key
 require("terminal")     -- integrated terminal
 require("keymaps")      -- global keymaps
+require("corner_graphic") -- pixel-art badge pinned to a screen corner

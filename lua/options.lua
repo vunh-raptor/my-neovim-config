@@ -5,6 +5,28 @@ local opt = vim.opt
 opt.number = true          -- line numbers
 opt.relativenumber = true  -- relative numbers for easy jumps
 opt.mouse = "a"            -- mouse support
+
+-- WSL ships no clipboard tool, so Neovim's "+/"* registers are dead by default
+-- (:checkhealth reports "No clipboard tool found"), which breaks system yank AND
+-- paste. Bridge them to the Windows clipboard: clip.exe to copy, PowerShell
+-- Get-Clipboard to paste. argv (list) form sidesteps shell quoting. If you'd
+-- rather avoid PowerShell's paste lag, install win32yank.exe and delete this block
+-- (Neovim auto-detects win32yank).
+if vim.fn.has("wsl") == 1 then
+  vim.g.clipboard = {
+    name = "WslClipboard",
+    copy = {
+      ["+"] = { "clip.exe" },
+      ["*"] = { "clip.exe" },
+    },
+    paste = {
+      ["+"] = { "powershell.exe", "-NoProfile", "-NoLogo", "-Command", "[Console]::Out.Write($(Get-Clipboard -Raw))" },
+      ["*"] = { "powershell.exe", "-NoProfile", "-NoLogo", "-Command", "[Console]::Out.Write($(Get-Clipboard -Raw))" },
+    },
+    cache_enabled = 0,
+  }
+end
+
 opt.clipboard = "unnamedplus" -- use system clipboard
 opt.ignorecase = true      -- case-insensitive search...
 opt.smartcase = true       -- ...unless the query has capitals
