@@ -1,7 +1,10 @@
 -- lua/corner_graphic.lua
 -- A small image badge pinned to a corner of the editor. The picture is drawn with
--- half-block glyphs: each terminal cell shows two vertical pixels ("▀", fg = top
--- pixel, bg = bottom pixel), so it reproduces the real colours of a small image.
+-- Block Element glyphs (U+2580..U+259F): the sub-pixel bitmap is tiled into 2x2
+-- quadrants, fg = lit sub-pixels, bg = the rest, reproducing a small image's
+-- colours. These glyphs exist in every monospace font, so it survives fonts that
+-- lack the 2x3 sextant glyphs (Fantasque Sans Mono, JetBrainsMono, ...) while
+-- still drawing the picture's full vertical resolution (two rows per source row).
 -- A full-width caption sits below it. Non-focusable float, no image protocol
 -- needed -- works in Windows Terminal / WSL (needs termguicolors).
 --
@@ -76,18 +79,54 @@ local function hl_for(fg, bg)
   return name
 end
 
--- Sextant glyph (2x3 sub-pixels) from a 6-bit fg-pattern
--- (bit0=TL, bit1=TR, bit2=ML, bit3=MR, bit4=BL, bit5=BR). The dedicated block
--- (U+1FB00..) skips the four patterns that already exist as block elements.
-local function sextant(p)
-  if p == 0 then return " " end
-  if p == 63 then return "█" end   -- full
-  if p == 21 then return "▌" end   -- left column
-  if p == 42 then return "▐" end   -- right column
-  local rank = p - 1
-  if p > 21 then rank = rank - 1 end
-  if p > 42 then rank = rank - 1 end
-  return vim.fn.nr2char(0x1FB00 + rank)
+-- The picture is authored at 2x3 sub-pixels per cell, but the sextant glyphs
+-- (U+1FB00..) that pack 2x3 into one cell are missing from many Nerd Fonts
+-- (Fantasque Sans Mono, JetBrainsMono, ...) and render as tofu. So we rebuild
+-- the whole sub-pixel bitmap and re-tile it into 2x2 quadrants drawn with Block
+-- Elements (U+2580..U+259F) -- present in every monospace font and tiled
+-- natively by Windows Terminal. Two output rows per source row keeps the FULL
+-- vertical resolution (no down-sampling).
+local QUAD = {  -- index = TL + TR*2 + BL*4 + BR*8   (which sub-pixels are fg)
+  [0] = " ", "▘", "▝", "▀", "▖", "▌", "▞", "▛", "▗", "▚", "▐", "▜", "▄", "▙", "▟", "█",
+}
+local BIT = { 1, 2, 4, 8 }
+
+-- Squared RGB distance between "#rrggbb" strings; a nil (transparent) sub-pixel
+-- never matches a real colour.
+local function color_dist(a, b)
+  if a == b then return 0 end
+  if not a or not b then return math.huge end
+  local ar, ag, ab = tonumber(a:sub(2, 3), 16), tonumber(a:sub(4, 5), 16), tonumber(a:sub(6, 7), 16)
+  local br, bg, bb = tonumber(b:sub(2, 3), 16), tonumber(b:sub(4, 5), 16), tonumber(b:sub(6, 7), 16)
+  return (ar - br) ^ 2 + (ag - bg) ^ 2 + (ab - bb) ^ 2
+end
+
+-- Reduce 4 sub-pixel colours (strings, or nil = transparent) to the fg + bg +
+-- fg-mask a single quadrant glyph can draw: lit (mask) sub-pixels show fg, the
+-- rest bg. Transparent is kept as the (unlit) background so real colours stay.
+local function quantize4(sp)
+  local order, count = {}, {}
+  for i = 1, 4 do
+    local k = sp[i] or false             -- false stands in for transparent
+    if count[k] == nil then order[#order + 1] = k; count[k] = 0 end
+    count[k] = count[k] + 1
+  end
+  table.sort(order, function(a, b) return count[a] > count[b] end)
+  local c1, c2 = order[1], order[2]      -- the two most common values
+  local function real(x) return x ~= false and x or nil end
+  local fg, bg
+  if c1 == false then fg, bg = real(c2), nil
+  elseif c2 == nil or c2 == false then fg, bg = real(c1), nil
+  else fg, bg = real(c1), real(c2) end
+  local mask = 0
+  for i = 1, 4 do
+    local v = sp[i]
+    local lit
+    if bg == nil then lit = v ~= nil     -- colour = lit, transparent = unlit
+    else lit = color_dist(v, fg) <= color_dist(v, bg) end
+    if lit then mask = mask + BIT[i] end
+  end
+  return fg, bg, mask
 end
 
 function M.hide()
@@ -127,24 +166,51 @@ function M.show()
 
   local lines, marks, li = {}, {}, 0
 
-  -- Picture rows: each cell is a 2x3 sextant block, encoded as 14 chars = 2 hex
-  -- fg-pattern (which of TL/TR/ML/MR/BL/BR are fg) + fg (6 hex or "------") + bg. A
-  -- "------" colour is transparent -> that part shows the frame/editor background.
-  for _, rowstr in ipairs(config.pixels) do
+  -- Decode the cells once. Each cell is 14 chars: 2 hex fg-pattern (which of the
+  -- 2x3 sub-pixels TL/TR/ML/MR/BL/BR are fg) + fg (6 hex or "------") + bg. A
+  -- "------" colour is transparent -> shows the frame/editor background.
+  local cells = {}
+  for cr, rowstr in ipairs(config.pixels) do
+    cells[cr] = {}
+    for cc = 0, img_w - 1 do
+      local seg = rowstr:sub(cc * 14 + 1, cc * 14 + 14)
+      local ft, bt = seg:sub(3, 8), seg:sub(9, 14)
+      cells[cr][cc + 1] = {
+        pat = tonumber(seg:sub(1, 2), 16) or 0,
+        fg = ft ~= "------" and ("#" .. ft) or nil,
+        bg = bt ~= "------" and ("#" .. bt) or nil,
+      }
+    end
+  end
+
+  -- Colour of one sub-pixel (0-based row/col in the full bitmap) or nil.
+  local sub_h = #config.pixels * 3
+  local function subpixel(subrow, subcol)
+    local cell = cells[math.floor(subrow / 3) + 1]
+    cell = cell and cell[math.floor(subcol / 2) + 1]
+    if not cell then return nil end
+    local bitpos = (subrow % 3) * 2 + (subcol % 2)     -- 0=TL .. 5=BR
+    local lit = math.floor(cell.pat / (2 ^ bitpos)) % 2 == 1
+    return lit and cell.fg or cell.bg
+  end
+
+  -- Picture rows: walk the bitmap 2x2 at a time -> two output rows per source
+  -- row, so every sub-pixel row is drawn (full vertical resolution).
+  local left = math.floor((width - img_w) / 2) -- centre the picture
+  for orow = 0, math.ceil(sub_h / 2) - 1 do
     li = li + 1
-    local left = math.floor((width - img_w) / 2) -- centre the picture
     local s, byte = string.rep(" ", left), left
-    for c = 0, img_w - 1 do
-      local seg = rowstr:sub(c * 14 + 1, c * 14 + 14)
-      local pat = tonumber(seg:sub(1, 2), 16)
-      if pat == 0 then
+    for ocol = 0, img_w - 1 do
+      local sr, sc = orow * 2, ocol * 2
+      local fg, bg, mask = quantize4({
+        subpixel(sr, sc), subpixel(sr, sc + 1),
+        subpixel(sr + 1, sc), subpixel(sr + 1, sc + 1),
+      })
+      if mask == 0 then
         s = s .. " "
         byte = byte + 1
       else
-        local ft, bt = seg:sub(3, 8), seg:sub(9, 14)
-        local fg = ft ~= "------" and ("#" .. ft) or nil
-        local bg = bt ~= "------" and ("#" .. bt) or nil
-        local ch = sextant(pat)
+        local ch = QUAD[mask]
         s = s .. ch
         marks[#marks + 1] = { row = li - 1, col = byte, end_col = byte + #ch, hl = hl_for(fg, bg) }
         byte = byte + #ch

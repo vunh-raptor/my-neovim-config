@@ -38,6 +38,19 @@ return {
   -- Git change signs in the gutter + inline blame
   { "lewis6991/gitsigns.nvim" },
 
+  -- Side-by-side diff viewer: review every changed file / file & branch history
+  { "sindrets/diffview.nvim", dependencies = { "nvim-lua/plenary.nvim" } },
+
+  -- Magit-style git dashboard: status, stage/commit, branch list & checkout
+  {
+    "NeogitOrg/neogit",
+    dependencies = {
+      "nvim-lua/plenary.nvim",
+      "sindrets/diffview.nvim",         -- powers Neogit's diff view
+      "nvim-telescope/telescope.nvim",  -- powers Neogit's pickers
+    },
+  },
+
   -- Keymap hint popup
   { "folke/which-key.nvim" },
 

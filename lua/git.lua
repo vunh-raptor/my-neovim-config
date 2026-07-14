@@ -28,3 +28,28 @@ require("gitsigns").setup({
     map("<leader>gr", gs.reset_hunk, "Reset hunk")
   end,
 })
+
+-- ── "git view": status/branch dashboard + full-file diff review ──────────────
+-- Neogit   = magit-style panel (stage/commit, list & checkout branches, push).
+-- Diffview = side-by-side diff of every changed file, plus file/branch history.
+-- Telescope git pickers give the fastest fuzzy "list a branch, <CR> to switch".
+require("diffview").setup({})
+require("neogit").setup({
+  -- Route Neogit's pickers/diffs through tools you already have installed.
+  integrations = { telescope = true, diffview = true },
+})
+
+local tb = require("telescope.builtin")
+local function gitmap(lhs, rhs, desc)
+  vim.keymap.set("n", lhs, rhs, { desc = desc })
+end
+
+-- Dashboard + change review
+gitmap("<leader>gg", "<cmd>Neogit<CR>", "Git view (Neogit status)")
+gitmap("<leader>gd", "<cmd>DiffviewOpen<CR>", "Diff working tree (all changed files)")
+gitmap("<leader>gf", "<cmd>DiffviewFileHistory %<CR>", "History of current file")
+gitmap("<leader>gq", "<cmd>DiffviewClose<CR>", "Close diff view")
+
+-- Branches / commits (fuzzy list; <CR> checks out a branch)
+gitmap("<leader>gB", tb.git_branches, "Branches (list / checkout)")
+gitmap("<leader>gl", tb.git_commits, "Commits (log)")

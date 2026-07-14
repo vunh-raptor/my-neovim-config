@@ -15,7 +15,12 @@
 #   2. Installs Neovim 0.11+ (distro packages are often too old, so we grab the
 #      official release on Linux; Homebrew is current on macOS).
 #   3. Puts this config at ~/.config/nvim (backing up any existing one).
-#   4. Headlessly installs all plugins + language servers so the first real
+#   4. Installs a Nerd Font (JetBrainsMono) so the file-tree / statusline icons
+#      render as glyphs instead of boxes. On WSL the glyphs are drawn by the
+#      Windows terminal, so the font is installed on the Windows side — and if
+#      you use Windows Terminal, it's also selected as your font automatically
+#      (other terminals: set the font to "JetBrainsMono Nerd Font" once).
+#   5. Headlessly installs all plugins + language servers so the first real
 #      launch is instant.
 #
 set -euo pipefail
@@ -131,6 +136,117 @@ link_config() {
   ln -s "$CONFIG_SRC" "$NVIM_DIR"
 }
 
+# ---- install a Nerd Font (for tree / statusline icons) ----------------------
+# nvim-tree's icons are Nerd Font glyphs; without the font they show as boxes.
+# To use a different Nerd Font, change these two lines: NERD_FONT_ZIP is the
+# release asset from github.com/ryanoasis/nerd-fonts/releases, and
+# NERD_FONT_FAMILY is the installed family name (Nerd Fonts abbreviates long
+# names — e.g. "Fantasque Sans Mono" becomes "FantasqueSansM Nerd Font";
+# verify with `fc-scan --format '%{family}\n' <file>.ttf`).
+NERD_FONT_FAMILY="FantasqueSansM Nerd Font"
+NERD_FONT_ZIP="FantasqueSansMono.zip"
+NERD_FONT_URL="https://github.com/ryanoasis/nerd-fonts/releases/latest/download/${NERD_FONT_ZIP}"
+
+# On WSL the terminal (Windows-side) draws the glyphs, so the font must live on
+# Windows, not in the Linux filesystem. Register it per-user via PowerShell — no
+# admin required. The .ttf files are copied into %LOCALAPPDATA%\...\Fonts.
+install_font_windows() {
+  local src_lin="$1" src_win ps1 ps1_win
+  src_win="$(wslpath -w "$src_lin")"
+  ps1="$src_lin/install-font.ps1"
+  cat > "$ps1" <<'PS1'
+param([string]$Src)
+$dst = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
+New-Item -ItemType Directory -Force -Path $dst | Out-Null
+$key = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
+Get-ChildItem -Path $Src -Filter *.ttf | ForEach-Object {
+  Copy-Item $_.FullName -Destination $dst -Force
+  New-ItemProperty -Path $key -Name ($_.BaseName + ' (TrueType)') `
+    -Value (Join-Path $dst $_.Name) -PropertyType String -Force | Out-Null
+}
+PS1
+  ps1_win="$(wslpath -w "$ps1")"
+  if powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1_win" "$src_win" >/dev/null 2>&1; then
+    # The terminal-font step is handled by configure_windows_terminal_font (WT),
+    # which runs right after this and prints the manual fallback if needed.
+    log "Nerd Font installed on Windows (per-user)."
+  else
+    warn "Automatic Windows font install failed. Install the .ttf files by hand from: $src_win"
+  fi
+}
+
+# On WSL, also point Windows Terminal at the font so there is NO manual step: it
+# hot-reloads settings.json, so the change applies live. Only touches the file
+# when profiles.defaults has no font yet — never clobbers a font you chose.
+configure_windows_terminal_font() {
+  local ps1 ps1_win out
+  ps1="$(mktemp -d)/wt-font.ps1"
+  cat > "$ps1" <<'PS1'
+param([string]$Face)
+$candidates = @(
+  (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'),
+  (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json'),
+  (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\settings.json')
+)
+$path = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $path) { Write-Output 'NO_WT'; exit 0 }
+$raw = Get-Content -Raw -LiteralPath $path
+if ($raw -match '"defaults"\s*:\s*\{\s*"font"') { Write-Output 'HAS_DEFAULT_FONT'; exit 0 }
+if ($raw -notmatch '"defaults"\s*:\s*\{\s*\}') { Write-Output 'DEFAULTS_NONEMPTY'; exit 0 }
+$new = $raw -replace '"defaults"\s*:\s*\{\s*\}', ('"defaults": { "font": { "face": "' + $Face + '" } }')
+Copy-Item -LiteralPath $path -Destination ($path + '.bak') -Force
+Set-Content -LiteralPath $path -Value $new -Encoding UTF8 -NoNewline
+Write-Output 'PATCHED'
+PS1
+  ps1_win="$(wslpath -w "$ps1")"
+  out="$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1_win" "$NERD_FONT_FAMILY" 2>/dev/null | tr -d '\r' | tail -1)"
+  rm -f "$ps1"; rmdir "$(dirname "$ps1")" 2>/dev/null || true
+  case "$out" in
+    PATCHED)          log "Windows Terminal font set to \"$NERD_FONT_FAMILY\" (applies live — icons should appear now)." ;;
+    HAS_DEFAULT_FONT) log "Windows Terminal already has a default font; left it as-is." ;;
+    *) warn "Set your terminal font to \"$NERD_FONT_FAMILY\" manually (Settings → profile → Appearance → Font face)." ;;
+  esac
+}
+
+install_nerd_font() {
+  # Already installed? Match the exact family so switching fonts re-installs.
+  # (fc-list is Linux/macOS only; on WSL it can't see Windows fonts, so the WSL
+  #  branch below always runs — that's fine, it's idempotent.)
+  if command -v fc-list >/dev/null 2>&1 && fc-list | grep -qiF "$NERD_FONT_FAMILY"; then
+    log "$NERD_FONT_FAMILY already installed; skipping."
+    return
+  fi
+  log "Installing Nerd Font ($NERD_FONT_FAMILY) for tree/statusline icons…"
+  local tmp zip
+  tmp="$(mktemp -d)"
+  zip="$tmp/nerdfont.zip"
+  if ! curl -fsSL "$NERD_FONT_URL" -o "$zip"; then
+    warn "Could not download the Nerd Font; icons may render as boxes. Skipping."
+    rm -rf "$tmp"; return
+  fi
+  if ! unzip -qo "$zip" -d "$tmp/ttf" >/dev/null 2>&1; then
+    warn "Could not unzip the Nerd Font; skipping."
+    rm -rf "$tmp"; return
+  fi
+
+  if grep -qi microsoft /proc/version 2>/dev/null && command -v powershell.exe >/dev/null 2>&1; then
+    install_font_windows "$tmp/ttf"
+    configure_windows_terminal_font
+  elif [ "$OS" = "Darwin" ]; then
+    mkdir -p "$HOME/Library/Fonts"
+    cp "$tmp/ttf"/*.ttf "$HOME/Library/Fonts/" 2>/dev/null || true
+    log "Font installed to ~/Library/Fonts."
+    warn "Last step (once): set your terminal font to \"$NERD_FONT_FAMILY\"."
+  else
+    mkdir -p "$HOME/.local/share/fonts"
+    cp "$tmp/ttf"/*.ttf "$HOME/.local/share/fonts/" 2>/dev/null || true
+    command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$HOME/.local/share/fonts" >/dev/null 2>&1 || true
+    log "Font installed to ~/.local/share/fonts."
+    warn "Last step (once): set your terminal font to \"$NERD_FONT_FAMILY\"."
+  fi
+  rm -rf "$tmp"
+}
+
 # ---- prime plugins + language servers --------------------------------------
 prime_nvim() {
   log "Installing plugins (lazy.nvim)…"
@@ -145,6 +261,7 @@ main() {
   install_deps
   install_neovim
   link_config
+  install_nerd_font
   prime_nvim
   log "Done. Launch it with:  nvim"
 }
