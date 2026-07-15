@@ -17,7 +17,18 @@ vim.lsp.config("*", { capabilities = capabilities })
 vim.lsp.config("lua_ls", {
   settings = {
     Lua = {
+      runtime = { version = "LuaJIT" }, -- Neovim embeds LuaJIT, not PUC Lua 5.4
       diagnostics = { globals = { "vim" } }, -- stop "undefined global vim" warnings
+      -- `globals` above only says *that* `vim` exists, not what's in it, so the
+      -- Neovim API resolves to nothing: no completion and no go-to-definition on
+      -- vim.api.*. Putting the runtime on the library path indexes the real meta.
+      workspace = {
+        library = {
+          vim.env.VIMRUNTIME .. "/lua",
+          "${3rd}/luv/library", -- vim.uv / vim.loop
+        },
+        checkThirdParty = false, -- don't prompt about the luv definitions
+      },
     },
   },
 })

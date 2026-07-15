@@ -10,11 +10,12 @@ return {
   { "L3MON4D3/LuaSnip" },
 
   -- Treesitter (syntax highlighting / indentation)
-  -- Pin to the stable `master` branch: the `main` branch is a ground-up rewrite
-  -- that drops the classic `require("nvim-treesitter.configs").setup()` API used
-  -- in lua/treesitter.lua. Upstream recently made `main` the default branch, so
-  -- without this pin lazy.nvim silently pulls the incompatible rewrite.
-  { "nvim-treesitter/nvim-treesitter", branch = "master", build = ":TSUpdate" },
+  -- Track `main`: it is the only branch that supports Neovim 0.12+. The old
+  -- `master` branch caps out at 0.11 and its injection queries throw inside the
+  -- 0.12 highlighter ("attempt to call method 'range'"), which kills highlighting
+  -- for the whole buffer. `main` needs the tree-sitter CLI (>=0.26.1) on PATH to
+  -- build parsers, and explicitly does not support lazy-loading.
+  { "nvim-treesitter/nvim-treesitter", lazy = false, build = ":TSUpdate" },
 
   -- Fuzzy finder: search files & grep source
   {

@@ -19,9 +19,12 @@ if vim.fn.has("wsl") == 1 then
       ["+"] = { "clip.exe" },
       ["*"] = { "clip.exe" },
     },
+    -- Get-Clipboard hands back Windows CRLF line endings. Without stripping the
+    -- \r, every pasted line arrives with a trailing ^M. Matches the WSL recipe
+    -- in :h clipboard.
     paste = {
-      ["+"] = { "powershell.exe", "-NoProfile", "-NoLogo", "-Command", "[Console]::Out.Write($(Get-Clipboard -Raw))" },
-      ["*"] = { "powershell.exe", "-NoProfile", "-NoLogo", "-Command", "[Console]::Out.Write($(Get-Clipboard -Raw))" },
+      ["+"] = { "powershell.exe", "-NoProfile", "-NoLogo", "-Command", "[Console]::Out.Write($(Get-Clipboard -Raw).tostring().replace(\"`r\", \"\"))" },
+      ["*"] = { "powershell.exe", "-NoProfile", "-NoLogo", "-Command", "[Console]::Out.Write($(Get-Clipboard -Raw).tostring().replace(\"`r\", \"\"))" },
     },
     cache_enabled = 0,
   }
