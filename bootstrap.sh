@@ -65,7 +65,17 @@ install_deps() {
   case "$PM" in
     apt)
       $SUDO apt-get update -y
-      $SUDO apt-get install -y git curl ripgrep fd-find nodejs npm build-essential unzip
+      $SUDO apt-get install -y git curl ripgrep fd-find build-essential unzip
+      # Node is handled separately: on machines with the NodeSource repo, its
+      # 'nodejs' package bundles npm and Conflicts: with Ubuntu's 'npm', so
+      # asking apt for both at once is unresolvable. Install nodejs only if
+      # node is missing, and npm only if nodejs didn't already provide it.
+      if ! command -v node >/dev/null 2>&1; then
+        $SUDO apt-get install -y nodejs
+      fi
+      if ! command -v npm >/dev/null 2>&1; then
+        $SUDO apt-get install -y npm
+      fi
       # Debian/Ubuntu ship fd as 'fdfind'; give it the name the config expects.
       if command -v fdfind >/dev/null 2>&1 && ! command -v fd >/dev/null 2>&1; then
         mkdir -p "$HOME/.local/bin"
@@ -176,8 +186,10 @@ PS1
 }
 
 # On WSL, also point Windows Terminal at the font so there is NO manual step: it
-# hot-reloads settings.json, so the change applies live. Only touches the file
-# when profiles.defaults has no font yet — never clobbers a font you chose.
+# hot-reloads settings.json, so the change applies live. Sets the default font
+# unconditionally, overwriting any font already configured there (the previous
+# settings.json is kept next to it as settings.json.bak). Per-profile fonts
+# still win over the default, so profiles with their own font keep it.
 configure_windows_terminal_font() {
   local ps1 ps1_win out
   ps1="$(mktemp -d)/wt-font.ps1"
@@ -190,21 +202,30 @@ $candidates = @(
 )
 $path = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $path) { Write-Output 'NO_WT'; exit 0 }
-$raw = Get-Content -Raw -LiteralPath $path
-if ($raw -match '"defaults"\s*:\s*\{\s*"font"') { Write-Output 'HAS_DEFAULT_FONT'; exit 0 }
-if ($raw -notmatch '"defaults"\s*:\s*\{\s*\}') { Write-Output 'DEFAULTS_NONEMPTY'; exit 0 }
-$new = $raw -replace '"defaults"\s*:\s*\{\s*\}', ('"defaults": { "font": { "face": "' + $Face + '" } }')
+try {
+  $json = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+} catch { Write-Output 'PARSE_FAIL'; exit 0 }
+if (-not $json.profiles -or $json.profiles -is [System.Array]) { Write-Output 'PARSE_FAIL'; exit 0 }
+if (-not $json.profiles.PSObject.Properties['defaults'] -or -not $json.profiles.defaults) {
+  $json.profiles | Add-Member -NotePropertyName defaults -NotePropertyValue ([pscustomobject]@{}) -Force
+}
+if ($json.profiles.defaults.PSObject.Properties['font'] -and $json.profiles.defaults.font) {
+  $json.profiles.defaults.font | Add-Member -NotePropertyName face -NotePropertyValue $Face -Force
+} else {
+  $json.profiles.defaults | Add-Member -NotePropertyName font `
+    -NotePropertyValue ([pscustomobject]@{ face = $Face }) -Force
+}
 Copy-Item -LiteralPath $path -Destination ($path + '.bak') -Force
-Set-Content -LiteralPath $path -Value $new -Encoding UTF8 -NoNewline
+$json | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $path -Encoding UTF8
 Write-Output 'PATCHED'
 PS1
   ps1_win="$(wslpath -w "$ps1")"
   out="$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1_win" "$NERD_FONT_FAMILY" 2>/dev/null | tr -d '\r' | tail -1)"
   rm -f "$ps1"; rmdir "$(dirname "$ps1")" 2>/dev/null || true
   case "$out" in
-    PATCHED)          log "Windows Terminal font set to \"$NERD_FONT_FAMILY\" (applies live — icons should appear now)." ;;
-    HAS_DEFAULT_FONT) log "Windows Terminal already has a default font; left it as-is." ;;
-    *) warn "Set your terminal font to \"$NERD_FONT_FAMILY\" manually (Settings → profile → Appearance → Font face)." ;;
+    PATCHED) log "Windows Terminal default font set to \"$NERD_FONT_FAMILY\" (applies live; previous settings saved as settings.json.bak)." ;;
+    NO_WT)   warn "Windows Terminal not found. Set your terminal font to \"$NERD_FONT_FAMILY\" manually." ;;
+    *)       warn "Could not update Windows Terminal settings. Set the font to \"$NERD_FONT_FAMILY\" manually (Settings → profile → Appearance → Font face)." ;;
   esac
 }
 
