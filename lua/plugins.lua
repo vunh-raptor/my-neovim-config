@@ -15,7 +15,9 @@ return {
   -- 0.12 highlighter ("attempt to call method 'range'"), which kills highlighting
   -- for the whole buffer. `main` needs the tree-sitter CLI (>=0.26.1) on PATH to
   -- build parsers, and explicitly does not support lazy-loading.
-  { "nvim-treesitter/nvim-treesitter", lazy = false, build = ":TSUpdate" },
+  -- Must stay on `main`: lua/treesitter.lua uses the rewrite's API, and the
+  -- frozen `master` branch has no `install()` (crashes init on every start).
+  { "nvim-treesitter/nvim-treesitter", branch = "main", lazy = false, build = ":TSUpdate" },
 
   -- Fuzzy finder: search files & grep source
   {
