@@ -99,3 +99,39 @@ gitmap("<leader>gq", diffview_close_all, "Close all diff views")
 -- Branches / commits (fuzzy list; <CR> checks out a branch)
 gitmap("<leader>gB", tb.git_branches, "Branches (list / checkout)")
 gitmap("<leader>gl", tb.git_commits, "Commits (log)")
+
+-- ── Worktrees: work on multiple branches at once in separate checkouts ───────
+-- Each worktree is a full checkout of one branch, so switching tasks is just
+-- switching directories instead of stashing/checking-out in place.
+vim.g.git_worktree = {
+  change_directory_command = "cd",   -- update Neovim's cwd on switch
+  update_on_change = true,
+  update_on_change_command = "e .",
+  clearjumps_on_change = true,       -- old worktree's jumplist doesn't leak into the new one
+  confirm_telescope_deletions = true,
+  autopush = false,
+}
+
+require("telescope").load_extension("git_worktree")
+
+local Hooks = require("git-worktree.hooks")
+Hooks.register(Hooks.type.SWITCH, function(path)
+  tb.find_files({ cwd = path })
+end)
+
+-- Always create worktrees as a sibling of the main repo (../<repo>-<branch>),
+-- rather than asking for a full path every time. Branch names can contain "/"
+-- (e.g. feature/x), which isn't valid in a plain directory segment.
+local function worktree_create()
+  vim.ui.input({ prompt = "Branch (new or existing): " }, function(branch)
+    if not branch or branch == "" then return end
+    local repo_root = vim.fn.fnamemodify(vim.fn.getcwd(), ":t")
+    local parent = vim.fn.fnamemodify(vim.fn.getcwd(), ":h")
+    local dir_name = branch:gsub("/", "-")
+    local path = parent .. "/" .. repo_root .. "-" .. dir_name
+    require("git-worktree").create_worktree(path, branch)
+  end)
+end
+
+gitmap("<leader>gw", "<cmd>Telescope git_worktree git_worktree<CR>", "Worktrees (list / switch / delete)")
+gitmap("<leader>gwc", worktree_create, "Create worktree (new sibling checkout)")
