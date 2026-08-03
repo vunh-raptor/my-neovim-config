@@ -56,6 +56,13 @@ return {
     },
   },
 
+  -- Worktrees: separate checkout per branch, so you can work on several at once
+  {
+    "polarmutex/git-worktree.nvim",
+    version = "^2",
+    dependencies = { "nvim-lua/plenary.nvim" },
+  },
+
   -- Keymap hint popup
   { "folke/which-key.nvim" },
 
