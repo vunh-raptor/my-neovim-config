@@ -1,10 +1,15 @@
 -- lua/ui.lua  -- colorscheme, statusline and keymap hint popup
 
--- Colorscheme: set before lualine so its `theme = "auto"` picks up catppuccin.
+-- Colorschemes: set before lualine so its `theme = "auto"` picks the right one.
+-- Both are configured so `:colorscheme catppuccin` works at any time; the last
+-- `colorscheme` call below is what you actually boot into.
+require("kanagawa").setup({
+  theme = "wave", -- wave | dragon (darker) | lotus (light)
+})
 require("catppuccin").setup({
   flavour = "mocha", -- latte | frappe | macchiato | mocha
 })
-vim.cmd.colorscheme("catppuccin")
+vim.cmd.colorscheme("kanagawa")
 
 require("lualine").setup({
   options = {

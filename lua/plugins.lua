@@ -32,7 +32,9 @@ return {
     dependencies = { "nvim-tree/nvim-web-devicons" },
   },
 
-  -- Colorscheme (load first: high priority + not lazy so colors apply cleanly)
+  -- Colorschemes (load first: high priority + not lazy so colors apply cleanly).
+  -- kanagawa is the default; catppuccin stays installed to switch back to.
+  { "rebelot/kanagawa.nvim", lazy = false, priority = 1000 },
   { "catppuccin/nvim", name = "catppuccin", lazy = false, priority = 1000 },
 
   -- Statusline
