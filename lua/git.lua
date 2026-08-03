@@ -29,12 +29,13 @@ require("gitsigns").setup({
   end,
 })
 
--- Catppuccin styles the blame text as surface1 (#45475a), which is only ~1.8:1
--- contrast on the mocha background (#1e1e2e) -- it renders, but is effectively
--- invisible. Link it to Comment: still clearly faded against normal text, but
--- ~5.8:1. A link rather than a hex so it re-derives itself on a lighter flavour
--- like latte. Colorschemes clear custom highlights, and ui.lua applies catppuccin
--- *after* this file loads, so (re)apply it on every ColorScheme.
+-- Themes routinely style the blame text far too dim to read -- catppuccin mocha,
+-- for one, uses surface1 (#45475a) on a #1e1e2e background, only ~1.8:1: it
+-- renders, but is effectively invisible. Link it to Comment: still clearly faded
+-- against normal text, but legible. A link rather than a hex so it re-derives
+-- itself on whichever colorscheme is active, light or dark. Colorschemes clear
+-- custom highlights, and ui.lua sets one *after* this file loads, so (re)apply
+-- it on every ColorScheme.
 local function blame_highlight()
   vim.api.nvim_set_hl(0, "GitSignsCurrentLineBlame", { link = "Comment" })
 end
@@ -99,3 +100,135 @@ gitmap("<leader>gq", diffview_close_all, "Close all diff views")
 -- Branches / commits (fuzzy list; <CR> checks out a branch)
 gitmap("<leader>gB", tb.git_branches, "Branches (list / checkout)")
 gitmap("<leader>gl", tb.git_commits, "Commits (log)")
+
+-- ── merge conflicts ───────────────────────────────────────────────
+-- Diffview's merge tool is the workflow. <leader>gm during a merge or rebase
+-- opens the conflicted files with OURS | RESULT | THEIRS side by side. The
+-- middle pane is the real file: edit it by hand, or pick a side with the keys
+-- below, then :w. Nothing is ambiguous about which hunk you are acting on,
+-- which is the whole reason this beats resolving markers in a plain buffer.
+--
+--   ]x / [x       next / previous conflict
+--   <leader>co    take OURS           <leader>cO   ... for the whole file
+--   <leader>ct    take THEIRS         <leader>cT
+--   <leader>cb    take BASE           <leader>cB
+--   <leader>ca    take both sides     <leader>cA
+--   dx            drop the region     dX
+--   <leader>gg    Neogit: stage the results and commit the merge
+--
+-- Those are Diffview's own defaults, set up by its merge_tool layout -- no
+-- extra mapping needed here. It also blanks diagnostics in the merge panes on
+-- its own, so the LSP does not paper the screen with errors about markers.
+
+local MARKER = "^<<<<<<<"
+
+---@return string[]  paths (repo-relative) git currently reports as unmerged
+local function conflicted_files()
+  local out = vim.fn.systemlist({ "git", "diff", "--name-only", "--diff-filter=U" })
+  if vim.v.shell_error ~= 0 then return {} end
+  return out
+end
+
+-- Entry point. Diffview shows the merge tool automatically when a merge is in
+-- progress, so this is mostly about answering "is there anything to resolve?"
+-- rather than opening an empty diff and leaving you to guess.
+gitmap("<leader>gm", function()
+  local files = conflicted_files()
+  if #files == 0 then
+    vim.notify("No conflicts -- nothing to merge", vim.log.levels.INFO)
+    return
+  end
+  vim.notify(("%d conflicted file%s"):format(#files, #files == 1 and "" or "s"))
+  diffview_open_or_focus()
+end, "Resolve merge conflicts (3-way merge tool)")
+
+-- Jump straight to a file when you would rather edit markers by hand than sit
+-- in the merge tool -- one quickfix entry per conflict, not per file.
+gitmap("<leader>gx", function()
+  local items = {}
+  for _, path in ipairs(conflicted_files()) do
+    local lnum = 0
+    for _, line in ipairs(vim.fn.readfile(path)) do
+      lnum = lnum + 1
+      if line:match(MARKER) then
+        items[#items + 1] = { filename = path, lnum = lnum, text = line }
+      end
+    end
+  end
+  if #items == 0 then
+    vim.notify("No conflict markers found", vim.log.levels.INFO)
+    return
+  end
+  vim.fn.setqflist(items, "r")
+  vim.cmd("copen")
+end, "List every conflict (quickfix)")
+
+-- ]x / [x work in the merge tool via Diffview's own maps; these cover a plain
+-- buffer you opened directly. Plain search, so they either move the cursor or
+-- say there is nothing to move to -- never a silent no-op.
+local function jump_conflict(flags, msg)
+  return function()
+    if vim.fn.search(MARKER, flags) == 0 then
+      vim.notify(msg, vim.log.levels.INFO)
+    end
+  end
+end
+
+vim.keymap.set("n", "]x", jump_conflict("W", "No conflict below"), { desc = "Next conflict" })
+vim.keymap.set("n", "[x", jump_conflict("bW", "No conflict above"), { desc = "Prev conflict" })
+
+-- Make the markers impossible to miss in a normal buffer. Extmarks rather than
+-- :syntax match because treesitter highlighting would otherwise win and render
+-- the markers as ordinary syntax errors. Recomputed on read/write only -- the
+-- set of markers cannot change without one of those happening.
+local marker_ns = vim.api.nvim_create_namespace("conflict_markers")
+
+local function highlight_markers(buf)
+  if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "" then return end
+  vim.api.nvim_buf_clear_namespace(buf, marker_ns, 0, -1)
+  for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    if line:match("^<<<<<<<") or line:match("^|||||||")
+        or line:match("^=======") or line:match("^>>>>>>>") then
+      vim.api.nvim_buf_set_extmark(buf, marker_ns, i - 1, 0, {
+        line_hl_group = "ConflictMarker",
+        priority = 200, -- above treesitter (100)
+      })
+    end
+  end
+end
+
+vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost" }, {
+  desc = "Highlight conflict marker lines",
+  callback = function(args) highlight_markers(args.buf) end,
+})
+
+-- Same reasoning as the blame highlight above: a link so it re-derives on any
+-- colorscheme, reapplied because colorschemes clear custom highlights.
+local function marker_highlight()
+  vim.api.nvim_set_hl(0, "ConflictMarker", { link = "DiffText" })
+end
+
+vim.api.nvim_create_autocmd("ColorScheme", {
+  desc = "Keep conflict markers visible across colorscheme changes",
+  callback = marker_highlight,
+})
+marker_highlight()
+
+-- Last line of defence: markers are what actually break the build, so say so at
+-- the moment they would hit disk, whichever tool (or hand edit) left them.
+vim.api.nvim_create_autocmd("BufWritePre", {
+  desc = "Warn when saving a file that still has conflict markers",
+  callback = function(args)
+    if vim.bo[args.buf].buftype ~= "" then return end
+    local n = 0
+    for _, l in ipairs(vim.api.nvim_buf_get_lines(args.buf, 0, -1, false)) do
+      if l:match(MARKER) then n = n + 1 end
+    end
+    if n > 0 then
+      vim.notify(
+        ("Saving with %d unresolved conflict%s -- ]x to jump to them"):format(n, n == 1 and "" or "s"),
+        vim.log.levels.WARN
+      )
+    end
+  end,
+})
