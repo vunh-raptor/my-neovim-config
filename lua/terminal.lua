@@ -4,7 +4,10 @@ require("toggleterm").setup({
   open_mapping = [[<C-\>]],   -- press Ctrl-\ in normal OR terminal mode to toggle
   size = 15,
   direction = "horizontal",
-  shade_terminals = true,
+  -- Off on purpose: shading tints the terminal split a different shade of the
+  -- background, which is the one thing the rest of the UI avoids (see ui.lua).
+  -- The separator line is what tells you where the terminal starts.
+  shade_terminals = false,
   close_on_exit = true,
   start_in_insert = true,
   persist_size = true,

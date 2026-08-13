@@ -33,7 +33,8 @@ return {
   },
 
   -- Colorschemes (load first: high priority + not lazy so colors apply cleanly).
-  -- kanagawa is the default; catppuccin stays installed to switch back to.
+  -- onedark is the default; kanagawa and catppuccin stay installed to switch to.
+  { "navarasu/onedark.nvim", lazy = false, priority = 1000 },
   { "rebelot/kanagawa.nvim", lazy = false, priority = 1000 },
   { "catppuccin/nvim", name = "catppuccin", lazy = false, priority = 1000 },
 

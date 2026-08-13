@@ -72,7 +72,18 @@ vim.api.nvim_create_autocmd("LspAttach", {
 
 -- 5. Diagnostics appearance
 vim.diagnostic.config({
-  virtual_text = true,
+  -- One glyph for every severity: the colour already says which is which, and a
+  -- single mark keeps the sign column a straight line instead of a ragged mix of
+  -- E/W/I/H letters sitting next to the git signs.
+  signs = {
+    text = {
+      [vim.diagnostic.severity.ERROR] = "●",
+      [vim.diagnostic.severity.WARN]  = "●",
+      [vim.diagnostic.severity.INFO]  = "●",
+      [vim.diagnostic.severity.HINT]  = "●",
+    },
+  },
+  virtual_text = { prefix = "●", spacing = 2 },
   underline = true,
   update_in_insert = false,
   severity_sort = true,

@@ -4,6 +4,14 @@ local cmp = require("cmp")
 local luasnip = require("luasnip")
 
 cmp.setup({
+  -- cmp draws its own floats and defaults to borderless, so it has to be told
+  -- the editor's border explicitly -- 'winborder' (lua/options.lua) never
+  -- reaches it. Without this the completion popup is the one section on screen
+  -- with no frame.
+  window = {
+    completion = cmp.config.window.bordered({ border = vim.o.winborder }),
+    documentation = cmp.config.window.bordered({ border = vim.o.winborder }),
+  },
   snippet = {
     expand = function(args)
       luasnip.lsp_expand(args.body)

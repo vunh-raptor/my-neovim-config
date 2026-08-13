@@ -15,12 +15,16 @@
 local config = {
   enabled    = true,       -- draw on startup
   corner     = "NE",       -- NE | NW | SE | SW
-  row_offset = 0,          -- cells in from the top/bottom edge
+  row_offset = 1,          -- cells in from the top/bottom edge
   col_offset = 1,          -- cells in from the left/right edge
-  border     = "rounded",  -- none | single | double | rounded | solid | shadow
-  border_fg  = "#8888b8",  -- border colour
-  shadow       = true,     -- soft drop shadow behind the box
+  -- Frameless: the badge is decoration, not a panel, so it gets no edge. Set it
+  -- to vim.o.winborder to frame it like the config's floats, or to any literal
+  -- style; border_fg = "AUTO" then follows the UI's line colour.
+  border     = "none",     -- none | single | double | rounded | solid | shadow
+  border_fg  = "AUTO",     -- border colour; "AUTO" = the UI's line colour
+  shadow       = false,    -- soft drop shadow behind the box
   shadow_blend = 65,       -- shadow transparency: 0 = solid black, 100 = invisible
+  scale        = 0.75,     -- picture size vs. the stored pixels (1 = as authored)
   h_padding  = 0,          -- spaces of horizontal padding inside the box
   winblend   = 0,          -- 0 = opaque, higher = more see-through
 
@@ -62,6 +66,14 @@ end
 local function editor_bg()
   local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = "Normal" })
   if ok and hl and hl.bg then return string.format("#%06x", hl.bg) end
+  return "NONE"
+end
+
+-- The UI's line colour as "#rrggbb", for border_fg = "AUTO". Read off
+-- FloatBorder, which lua/ui.lua points at that colour for every framed section.
+local function editor_line()
+  local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = "FloatBorder", link = false })
+  if ok and hl and hl.fg then return string.format("#%06x", hl.fg) end
   return "NONE"
 end
 
@@ -154,14 +166,26 @@ function M.show()
   local box_hex = hex_or_nil(box_bg)
   vim.api.nvim_set_hl(0, "CornerGfxFrame", { bg = box_hex })
   vim.api.nvim_set_hl(0, "CornerGfxText", { fg = hex_or_nil(config.text_fg), bg = box_hex, bold = config.text_bold })
-  vim.api.nvim_set_hl(0, "CornerGfxBorder", { fg = hex_or_nil(config.border_fg), bg = box_hex })
+  local border_fg = (config.border_fg == "AUTO") and editor_line() or config.border_fg
+  vim.api.nvim_set_hl(0, "CornerGfxBorder", { fg = hex_or_nil(border_fg), bg = box_hex })
 
   local img_w = (config.pixels[1] and #config.pixels[1] / 14) or 0
+
+  -- The picture is stored at a fixed sub-pixel resolution, so resizing happens
+  -- here: out_w/out_h are the sub-pixel dimensions actually drawn, and render_w
+  -- the cell columns they pack into (2 sub-pixels per cell). scale = 1 draws it
+  -- at the authored size.
+  local scale = config.scale or 1
+  local sub_h = #config.pixels * 3
+  local out_w = math.max(1, math.floor(img_w * 2 * scale + 0.5))
+  local out_h = math.max(1, math.floor(sub_h * scale + 0.5))
+  local render_w = math.ceil(out_w / 2)
+
   local text_w = 0
   for _, t in ipairs(config.text or {}) do
     text_w = math.max(text_w, vim.fn.strdisplaywidth(t[1]))
   end
-  local inner = math.max(img_w, text_w)
+  local inner = math.max(render_w, text_w)
   if inner == 0 then return end
   local width = inner + 2 * config.h_padding
 
@@ -185,7 +209,6 @@ function M.show()
   end
 
   -- Colour of one sub-pixel (0-based row/col in the full bitmap) or nil.
-  local sub_h = #config.pixels * 3
   local function subpixel(subrow, subcol)
     local cell = cells[math.floor(subrow / 3) + 1]
     cell = cell and cell[math.floor(subcol / 2) + 1]
@@ -195,17 +218,37 @@ function M.show()
     return lit and cell.fg or cell.bg
   end
 
+  -- One output sub-pixel = the most common colour of the source block it covers
+  -- (a 1x1 block, i.e. subpixel() itself, when scale = 1).
+  local function sample(subrow, subcol)
+    if scale == 1 then return subpixel(subrow, subcol) end
+    local r0, c0 = math.floor(subrow / scale), math.floor(subcol / scale)
+    local r1 = math.max(r0, math.floor((subrow + 1) / scale) - 1)
+    local c1 = math.max(c0, math.floor((subcol + 1) / scale) - 1)
+    local order, count = {}, {}
+    for r = r0, r1 do
+      for c = c0, c1 do
+        local k = subpixel(r, c) or false        -- false stands in for transparent
+        if count[k] == nil then order[#order + 1] = k; count[k] = 0 end
+        count[k] = count[k] + 1
+      end
+    end
+    table.sort(order, function(a, b) return count[a] > count[b] end)
+    local top = order[1]
+    return top ~= false and top or nil
+  end
+
   -- Picture rows: walk the bitmap 2x2 at a time -> two output rows per source
   -- row, so every sub-pixel row is drawn (full vertical resolution).
-  local left = math.floor((width - img_w) / 2) -- centre the picture
-  for orow = 0, math.ceil(sub_h / 2) - 1 do
+  local left = math.floor((width - render_w) / 2) -- centre the picture
+  for orow = 0, math.ceil(out_h / 2) - 1 do
     li = li + 1
     local s, byte = string.rep(" ", left), left
-    for ocol = 0, img_w - 1 do
+    for ocol = 0, render_w - 1 do
       local sr, sc = orow * 2, ocol * 2
       local fg, bg, mask = quantize4({
-        subpixel(sr, sc), subpixel(sr, sc + 1),
-        subpixel(sr + 1, sc), subpixel(sr + 1, sc + 1),
+        sample(sr, sc), sample(sr, sc + 1),
+        sample(sr + 1, sc), sample(sr + 1, sc + 1),
       })
       if mask == 0 then
         s = s .. " "
@@ -217,7 +260,7 @@ function M.show()
         byte = byte + #ch
       end
     end
-    lines[li] = s .. string.rep(" ", width - left - img_w)
+    lines[li] = s .. string.rep(" ", width - left - render_w)
   end
 
   -- Caption rows: each entry is { text, colour }, centred and rendered as real
@@ -268,6 +311,9 @@ function M.show()
       relative = "editor", anchor = "NW",
       row = math.max(0, row + 1), col = math.max(0, col + 1),
       width = total_w, height = total_h,
+      -- Explicitly borderless: 'winborder' (lua/options.lua) is the default for
+      -- any float that doesn't say, and a framed shadow defeats the point.
+      border = "none",
       focusable = false, style = "minimal", noautocmd = true, zindex = 9,
     })
     vim.wo[swin].winhighlight = "Normal:CornerGfxShadow,NormalFloat:CornerGfxShadow,EndOfBuffer:CornerGfxShadow"
